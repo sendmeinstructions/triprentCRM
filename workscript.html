@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow">
+    <title>Никита Скрипт 3.0</title>
+    <link rel="stylesheet" href="cloudflare.com">
+    <style>
+        :root { --bg: #121212; --panel: #1e1e1e; --green: #21B963; --red: #ff4d4d; --text: #e0e0e0; }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
+        body { background: var(--bg); color: var(--text); display: flex; height: 100vh; overflow: hidden; position: relative; }
+
+        /* КАНБАН */
+        #kanban-side { width: 380px; background: var(--panel); border-right: 2px solid #333; display: flex; flex-direction: column; padding: 15px; padding-bottom: 60px; }
+        #stages-list { flex-grow: 1; overflow-y: auto; margin-bottom: 10px; }
+        .stage { background: #252525; border-radius: 8px; padding: 12px; margin-bottom: 10px; border: 1px solid #444; min-height: 80px; }
+        .stage.drag-over { border-color: var(--green); background: #2d2d2d; }
+        .stage-header { display: flex; justify-content: space-between; margin-bottom: 8px; border-bottom: 1px solid #333; padding-bottom: 5px; }
+        .card { background: #333; padding: 10px; margin-bottom: 8px; border-radius: 6px; cursor: grab; border-left: 4px solid var(--green); }
+
+        /* ФИНИШ-ЗОНА */
+        .finish-zone { display: flex; gap: 10px; height: 90px; padding: 5px; border-top: 2px dashed #444; }
+        .drop-target { flex: 1; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 35px; opacity: 0.7; transition: 0.2s; }
+        .drop-target.success { background: var(--green); color: #000; }
+        .drop-target.fail { background: var(--red); color: #000; }
+        .drop-target.drag-over { transform: scale(1.05); opacity: 1; }
+
+        /* СКРИПТЫ */
+        #scripts-side { flex: 1; padding: 20px; overflow-y: auto; padding-bottom: 60px; }
+        .tabs { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 10px; }
+        .tab { padding: 10px 18px; background: #333; border: none; color: white; border-radius: 6px 6px 0 0; cursor: pointer; }
+        .tab.active { background: var(--green); color: black; font-weight: bold; }
+        .tab-content { display: none; background: #262626; padding: 20px; border-radius: 0 8px 8px 8px; border: 1px solid #333; }
+        .tab-content.active { display: block; }
+        .content-item { background: #f0f0f0; color: #1a1a1a; padding: 15px; margin-bottom: 12px; border-radius: 6px; cursor: pointer; position: relative; transition: 0.2s; padding-right: 80px; min-height: 50px; display: flex; align-items: flex-start; }
+        .script-text { flex: 1; padding-right: 20px; white-space: pre-wrap; word-break: break-word; line-height: 1.45; }
+        .content-item:hover { background: #d1ffd0; }
+        .content-item.dragging { opacity: 0.3; border: 2px dashed var(--green); }
+        .item-actions { position: absolute; right: 10px; top: 0; bottom: 0; display: flex; gap: 8px; align-items: center; z-index: 50; }
+        .item-actions i { color: #888; cursor: pointer; padding: 8px; border-radius: 5px; background: rgba(0,0,0,0.05); }
+        .item-actions i:hover { color: var(--green); background: rgba(0,0,0,0.1); }
+        .item-actions i.fa-trash:hover { color: var(--red); }
+
+        /* ВЫЕЗЖАЮЩИЙ КАЛЬКУЛЯТОР (ТРАПЕЦИЯ) */
+        #calc-panel { position: fixed; bottom: -650px; left: 0; width: 100%; height: 650px; background: #1e1e1e; border-top: 3px solid var(--green); transition: bottom 0.4s ease; z-index: 2000; box-shadow: 0 -5px 25px rgba(0,0,0,0.7); padding: 20px; display: flex; gap: 20px; }
+
+        #calc-panel.open { bottom: 0; }
+        
+        #calc-toggle { position: absolute; top: -38px; left: 50%; transform: translateX(-50%); width: 160px; height: 38px; background: var(--green); cursor: pointer; display: flex; align-items: center; justify-content: center; color: black; font-weight: bold; font-size: 13px; clip-path: polygon(15% 0%, 85% 0%, 100% 100%, 0% 100%); box-shadow: 0 -5px 10px rgba(0,0,0,0.3); }
+        
+        .calc-col { flex: 1; display: flex; flex-direction: column; overflow-y: auto; background: #151515; padding: 15px; border-radius: 8px; border: 1px solid #333; }
+        .calc-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 13px; }
+        .calc-row label { flex: 1; }
+        .calc-row input[type="text"], .calc-row input[type="number"], .calc-row input[type="datetime-local"], .calc-row select { width: 200px; padding: 6px; background: #252525; color: white; border: 1px solid #444; border-radius: 4px; }
+        .calc-row input[type="checkbox"] { width: 18px; height: 18px; cursor: pointer; accent-color: var(--green); }
+        
+        #kp-output { width: 100%; flex-grow: 1; background: #252525; color: #fff; font-family: monospace; padding: 15px; border-radius: 6px; border: 1px solid #444; resize: none; font-size: 13px; }
+        #manager-panel { background: #2d1f10; border: 1px solid #e67e22; padding: 10px; margin-top: 10px; border-radius: 6px; font-size: 12px; color: #f39c12; }
+       /* СПОЙЛЕР ДОП. УСЛУГ */
+        .calc-spoiler { background: #1a1a1a; padding: 10px; border-radius: 6px; border: 1px solid #333; margin-bottom: 12px; width: 100%; }
+        .calc-spoiler summary { font-weight: bold; color: var(--green); cursor: pointer; font-size: 13px; outline: none; list-style: none; display: flex; align-items: center; }
+        .calc-spoiler summary::-webkit-details-marker { display: none; }
+        .calc-spoiler summary::before { content: '▶ '; font-size: 10px; margin-right: 6px; transition: transform 0.2s; color: #888; }
+        .calc-spoiler[open] summary::before { content: '▼ '; }
+        .calc-spoiler-content { margin-top: 12px; }
+
+
+
+
+
+        /* UI */
+        .modal { display: none; position: fixed; top:0; left:0; width:100%; height:100%; background: rgba(0,0,0,0.9); justify-content: center; align-items: center; z-index: 3000; }
+        .modal-box { background: #2d2d2d; padding: 25px; border-radius: 12px; width: 500px; max-width: 90%; }
+        .btn { background: var(--green); border: none; padding: 8px 15px; border-radius: 5px; cursor: pointer; font-weight: bold; margin-bottom: 10px; display: inline-block; color: black; }
+        input, textarea { width: 100%; margin-bottom: 15px; padding: 10px; background: #1a1a1a; color: white; border: 1px solid #444; border-radius: 4px; }
+        /* ГРУППИРОВКА ПОЛЕЙ КАЛЬКУЛЯТОРА */
+        .calc-group { background: #1c1c1c; border: 1px solid #2e2e2e; border-radius: 6px; padding: 12px; margin-bottom: 12px; }
+        .calc-group-title { font-size: 11px; text-transform: uppercase; color: #888; font-weight: bold; margin-bottom: 10px; border-bottom: 1px solid #2a2a2a; padding-bottom: 3px; letter-spacing: 0.5px; }
+
+    </style>
+</head>
+<body>
+
+    <!-- КАНБАН -->
+    <div id="kanban-side">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <h3 style="font-size:16px;">📋 Никита Скрипт</h3>
+            <button class="btn" onclick="openM('client-modal')" style="margin:0; padding:6px 12px;">+ Клиент</button>
+        </div>
+        <div id="stages-list"></div>
+        <div class="finish-zone">
+            <div class="drop-target success" ondragover="e_over(event)" ondragleave="e_leave(event)" ondrop="e_drop(event, 'success')"><i class="fas fa-check"></i></div>
+            <div class="drop-target fail" ondragover="e_over(event)" ondragleave="e_leave(event)" ondrop="e_drop(event, 'fail')"><i class="fas fa-times"></i></div>
+        </div>
+        <button class="btn" onclick="openHistory()" style="background:#3498db; width:100%; margin-top:5px; color:white;">АРХИВ СДЕЛКА</button>
+        <button class="btn" onclick="openStageM()" style="background:#444; width:100%; font-size:11px; color:white;">+ Добавить этап</button>
+    </div>
+
+    <!-- СКРИПТЫ -->
+    <div id="scripts-side">
+        <div class="tabs" id="tabs-header"></div>
+        <div style="margin-bottom:15px; display:flex; gap:10px;">
+            <button class="btn" onclick="addTab()" style="background:#444; color:white;">+ Вкладка</button>
+            <button class="btn" onclick="delTab()" style="background:var(--red); color:white;">Удалить вкладку</button>
+        </div>
+        <div id="tabs-contents"></div>
+    </div>
+    <!-- ВЫЕЗЖАЮЩИЙ КАЛЬКУЛЯТОР -->
+    <div id="calc-panel">
+        <div id="calc-toggle" onclick="document.getElementById('calc-panel').classList.toggle('open')">
+            <i class="fas fa-calculator" style="margin-right:6px;"></i> КП КАЛЬКУЛЯТОР
+        </div>
+        
+                <!-- Левая колонка: Настройки цен и дат с группировкой -->
+        <div class="calc-col">
+            <h4 style="color:var(--green); margin-bottom:12px; border-bottom:1px solid #333; padding-bottom:5px;">Параметры расчета</h4>
+            
+            <!-- ГРУППА 1: Сроки и Базовый Тариф -->
+            <div class="calc-group">
+                <div class="calc-group-title">⏱ Сроки и базовый тариф</div>
+                <div class="calc-row">
+                    <label>Начало аренды:</label>
+                    <input type="datetime-local" id="calc-start" onchange="calculateKP()">
+                </div>
+                <div class="calc-row">
+                    <label>Конец аренды:</label>
+                    <input type="datetime-local" id="calc-end" onchange="calculateKP()">
+                </div>
+                <div class="calc-row">
+                    <label>Переход в сл. сутки (ч):</label>
+                    <input type="number" id="grace-hours" value="3" oninput="calculateKP()">
+                </div>
+                <div class="calc-row">
+                    <label>Цена суток (₽):</label>
+                    <input type="number" id="price-day" value="2000" oninput="calculateKP()">
+                </div>
+                <div class="calc-row">
+                    <label>Цена доп. часа (₽):</label>
+                    <input type="number" id="price-hour" value="300" oninput="calculateKP()">
+                </div>
+            </div>
+
+            <!-- ГРУППА 2: Логистика Выдачи -->
+            <div class="calc-group">
+                <div class="calc-group-title">🛫 Получение автомобиля</div>
+                <div class="calc-row">
+                    <label>Место выдачи:</label>
+                    <select id="delivery-place" onchange="updateDeliveryPlace()">
+                        <option value="office_kgd" data-price="0">Офис Калининград (0 ₽)</option>
+                        <option value="office_zel" data-price="0">Офис Зеленоградск (0 ₽)</option>
+                        <option value="airport" data-price="1590">Аэропорт Храброво (1590 ₽)</option>
+                        <option value="addr_kgd" data-price="790">По адресу в г.Калининград (790 ₽)</option>
+                        <option value="addr_zel" data-price="1490">По адресу г.Зеленоградск (1490 ₽)</option>
+                        <option value="addr_svt" data-price="2490">По адресу г.Светлогорск (2490 ₽)</option>
+                        <option value="other" data-price="1000">Другое (1000 ₽)</option>
+                    </select>
+                </div>
+                <div class="calc-row" id="delivery-addr-row" style="display:none;">
+                    <label>Адрес выдачи:</label>
+                    <input type="text" id="delivery-address" placeholder="Введите адрес" oninput="calculateKP()">
+                </div>
+                <div class="calc-row">
+                    <label>Выдача авто ручн. (₽):</label>
+                    <input type="number" id="price-delivery" value="0" oninput="calculateKP()">
+                </div>
+            </div>
+
+            <!-- ГРУППА 3: Логистика Возврата -->
+            <div class="calc-group">
+                <div class="calc-group-title">🛬 Сдача автомобиля</div>
+                <div class="calc-row">
+                    <label>Место возврата:</label>
+                    <select id="return-place" onchange="updateReturnPlace()">
+                        <option value="office_kgd" data-price="0">Офис Калининград (0 ₽)</option>
+                        <option value="office_zel" data-price="0">Офис Зеленоградск (0 ₽)</option>
+                        <option value="airport" data-price="1590">Аэропорт Храброво (1590 ₽)</option>
+                        <option value="addr_kgd" data-price="790">По адресу в г.Калининград (790 ₽)</option>
+                        <option value="addr_zel" data-price="1490">По адресу г.Зеленоградск (1490 ₽)</option>
+                        <option value="addr_svt" data-price="2490">По адресу г.Светлогорск (2490 ₽)</option>
+                        <option value="other" data-price="1000">Другое (1000 ₽)</option>
+                    </select>
+                </div>
+                <div class="calc-row" id="return-addr-row" style="display:none;">
+                    <label>Адрес возврата:</label>
+                    <input type="text" id="return-address" placeholder="Введите адрес" oninput="calculateKP()">
+                </div>
+                <div class="calc-row">
+                    <label>Возврат авто ручн. (₽):</label>
+                    <input type="number" id="price-return" value="0" oninput="calculateKP()">
+                </div>
+            </div>
+
+            <!-- СПОЙЛЕР ДОП. УСЛУГ (находится между логистикой и скидками) -->
+            <details class="calc-spoiler">
+                <summary>➕ Дополнительные услуги автомобиля</summary>
+                <div class="calc-spoiler-content">
+                    <div class="calc-row">
+                        <input type="checkbox" id="use-kasko" onchange="calculateKP()">
+                        <label>КАСКО (в сутки):</label>
+                        <input type="number" id="price-kasko" value="500" oninput="calculateKP()">
+                    </div>
+                    <div class="calc-row">
+                        <input type="checkbox" id="use-chair" onchange="calculateKP()">
+                        <label>Детское кресло (кол-во / ₽):</label>
+                        <div style="display:flex; gap:4px; width:200px;">
+                            <input type="number" id="count-chair" value="1" min="1" style="width:50px;" oninput="calculateKP()">
+                            <input type="number" id="price-chair" value="490" style="flex:1;" oninput="calculateKP()">
+                        </div>
+                    </div>
+                    <div class="calc-row">
+                        <input type="checkbox" id="use-booster" onchange="calculateKP()">
+                        <label>Бустер (кол-во / ₽):</label>
+                        <div style="display:flex; gap:4px; width:200px;">
+                            <input type="number" id="count-booster" value="1" min="1" style="width:50px;" oninput="calculateKP()">
+                            <input type="number" id="price-booster" value="150" style="flex:1;" oninput="calculateKP()">
+                        </div>
+                    </div>
+                    <div class="calc-row">
+                        <input type="checkbox" id="use-driver" onchange="calculateKP()">
+                        <label>Доп. водитель (раз):</label>
+                        <input type="number" id="price-driver" value="990" oninput="calculateKP()">
+                    </div>
+                    <div class="calc-row">
+                        <label>Услуга мойки:</label>
+                        <select id="wash-service" onchange="calculateKP()">
+                            <option value="0">Без мойки</option>
+                            <option value="990">Мойка стандарт (990 ₽)</option>
+                            <option value="1190">Мойка премиум (1190 ₽)</option>
+                        </select>
+                    </div>
+                </div>
+            </details>
+
+            <!-- ГРУППА 4: Скидки и Залог -->
+            <div class="calc-group">
+                <div class="calc-group-title">📉 Программы лояльности и залог</div>
+                <div class="calc-row">
+                    <input type="checkbox" id="use-discount" onchange="calculateKP()">
+                    <label>Скидка на 1-е сутки (%):</label>
+                    <input type="number" id="discount-pct" value="10" oninput="calculateKP()">
+                </div>
+                <div class="calc-row">
+                    <label>Доп. скидка (₽):</label>
+                    <input type="number" id="extra-discount" value="0" oninput="calculateKP()">
+                </div>
+                <div class="calc-row">
+                    <label>Залог / Депозит (₽):</label>
+                    <input type="number" id="price-deposit" value="5000" oninput="calculateKP()">
+                </div>
+            </div>
+        </div>
+
+
+        <!-- Правая колонка: Готовое КП -->
+        <div class="calc-col" style="flex:1.2;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <h4 style="color:var(--green)">Коммерческое предложение</h4>
+                <button class="btn" onclick="copyKP()" style="margin:0; padding:4px 10px; font-size:12px;">Копировать текст</button>
+            </div>
+            <textarea id="kp-output" readonly placeholder="Выберите даты начала и конца аренды для генерации предложения..."></textarea>
+            <div id="manager-panel" style="display:none;"></div>
+        </div>
+    </div>
+    <!-- МОДАЛКИ -->
+    <div id="client-modal" class="modal"><div class="modal-box">
+        <h3>Новый клиент</h3>
+        <input type="text" id="cp" placeholder="Телефон"><textarea id="cc" placeholder="Комментарий"></textarea>
+        <button class="btn" onclick="saveClient()">Добавить</button><button class="btn" onclick="closeM()" style="background:#555; color:white;">Отмена</button>
+    </div></div>
+
+    <div id="stage-modal" class="modal"><div class="modal-box">
+        <h3 id="st_h">Этап</h3><input type="hidden" id="st_id">
+        <input type="text" id="st_n" placeholder="Название"><input type="number" id="st_o" placeholder="Порядок">
+        <button class="btn" onclick="saveStage()">Сохранить</button><button id="st_del_btn" class="btn" style="background:var(--red); color:white;" onclick="delStage()">Удалить</button>
+        <button class="btn" onclick="closeM()" style="background:#555; color:white;">Отмена</button>
+    </div></div>
+
+    <div id="edit-item-modal" class="modal"><div class="modal-box">
+        <h3>Редактировать скрипт</h3><textarea id="edit_it_txt" rows="8"></textarea>
+        <button class="btn" id="edit_it_save">Сохранить</button><button class="btn" onclick="closeM()" style="background:#555; color:white;">Отмена</button>
+    </div></div>
+
+    <div id="add-item-modal" class="modal"><div class="modal-box">
+        <h3>Новый скрипт</h3><textarea id="add_it_txt" rows="8" placeholder="Введи текст"></textarea>
+        <button class="btn" id="add_it_save">Добавить</button><button class="btn" onclick="closeM()" style="background:#555; color:white;">Отмена</button>
+    </div></div>
+
+    <div id="hist-modal" class="modal"><div class="modal-box" style="width:800px;">
+        <h3>Архив завершенных сделок</h3>
+        <div style="display:flex; gap:10px; margin-bottom:10px;">
+            <button class="btn" onclick="renderHist('day')">День</button>
+            <button class="btn" onclick="renderHist('month')">Месяц</button>
+            <button class="btn" onclick="renderHist('all')">Все время</button>
+            <button class="btn" onclick="clearHist()" style="background:var(--red); margin-left:auto; color:white;">Очистить историю</button>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:15px; height:350px; overflow-y:auto;">
+            <div id="h_ok" style="background:#1a1a1a; padding:10px; border-radius:6px;"><h4 style="color:var(--green)">Успех 🏆</h4></div>
+            <div id="h_no" style="background:#1a1a1a; padding:10px; border-radius:6px;"><h4 style="color:var(--red)">Провал ❌</h4></div>
+        </div>
+        <button class="btn" onclick="closeM()" style="width:100%; margin-top:15px; background:#555; color:white;">Закрыть</button>
+    </div></div>
+
+    <script>
+        // ИНИЦИАЛИЗАЦИЯ ДАННЫХ В LOCALSTORAGE
+        let stages = JSON.parse(localStorage.getItem('lr_v9_st')) || [
+            {id:'s1', name:'Новые', order:1},
+            {id:'s2', name:'В работе', order:2}
+        ];
+        let clients = JSON.parse(localStorage.getItem('lr_v9_cl')) || [];
+        let scripts = JSON.parse(localStorage.getItem('lr_v9_sc')) || [
+            {id:'t1', name:'База', items:[{id:'i1', text:'Привет!'}]}
+        ];
+        // ГЛАВНЫЙ РЕНДЕР ИНТЕРФЕЙСА
+        function render() {
+            const sl = document.getElementById('stages-list'); 
+            if (sl) {
+                sl.innerHTML = '';
+                stages.sort((a,b)=>a.order-b.order).forEach(s => {
+                    const div = document.createElement('div'); 
+                    div.className = 'stage';
+                    div.ondragover = (e) => { e.preventDefault(); div.classList.add('drag-over'); };
+                    div.ondragleave = () => div.classList.remove('drag-over');
+                    div.ondrop = (e) => { 
+                        e.preventDefault(); 
+                        const cid = e.dataTransfer.getData("text"); 
+                        if(cid && cid.startsWith('c')){ moveCl(cid, s.id); } 
+                        div.classList.remove('drag-over'); 
+                    };
+                    div.innerHTML = `<div class="stage-header"><b style="color:var(--green); cursor:pointer" onclick="openStageM('${s.id}')">${s.name}</b><small>#${s.order}</small></div>
+                    ${clients.filter(c => c.stageId === s.id).map(c => `<div class="card" draggable="true" ondragstart="e_drag(event)" id="${c.id}"><strong onclick="copyT('${c.phone}')">${c.phone}</strong><small>${c.comment || ''}</small></div>`).join('')}`;
+                    sl.appendChild(div);
+                });
+            }
+            if (typeof renderSc === 'function') { renderSc(); }
+        }
+
+        // --- ЛОГИКА КАНБАНА ---
+        function moveCl(cid, sid, isFinal=false) { 
+            const cl = clients.find(c=>c.id===cid); 
+            if(cl) { 
+                cl.stageId = sid; 
+                if(isFinal) cl.date = new Date().toISOString(); 
+                save(); 
+            } 
+        }
+
+        function saveClient() {
+            const p = document.getElementById('cp').value;
+            if(p && stages.length > 0) {
+                const sorted = [...stages].sort((a,b)=>a.order-b.order);
+                clients.push({
+                    id: 'c' + Date.now(), 
+                    phone: p, 
+                    comment: document.getElementById('cc').value, 
+                    stageId: sorted[0].id,
+                    date: new Date().toISOString()
+                });
+                save(); 
+                closeM();
+                document.getElementById('cp').value = ''; 
+                document.getElementById('cc').value = '';
+            }
+        }
+
+        function openStageM(id=null) {
+            openM('stage-modal');
+            if(id) {
+                const s = stages.find(x=>x.id===id);
+                document.getElementById('st_id').value = s.id; 
+                document.getElementById('st_n').value = s.name; 
+                document.getElementById('st_o').value = s.order;
+                document.getElementById('st_del_btn').style.display = 'inline';
+            } else {
+                document.getElementById('st_id').value = ''; 
+                document.getElementById('st_n').value = ''; 
+                document.getElementById('st_o').value = stages.length + 1;
+                document.getElementById('st_del_btn').style.display = 'none';
+            }
+        }
+
+        function saveStage() {
+            const id = document.getElementById('st_id').value; 
+            const n = document.getElementById('st_n').value; 
+            const o = parseInt(document.getElementById('st_o').value) || 1;
+            if(!n) return;
+            if(id) { 
+                const s = stages.find(x=>x.id===id); 
+                s.name = n; 
+                s.order = o; 
+            } else { 
+                stages.push({id:'s'+Date.now(), name:n, order:o}); 
+            }
+            save(); 
+            closeM();
+        }
+
+        function delStage() { 
+            const id = document.getElementById('st_id').value; 
+            if(confirm('Удалить этот этап? Карточки внутри пропадут.')) {
+                stages = stages.filter(x=>x.id!==id); 
+                clients = clients.filter(x=>x.stageId!==id); 
+                save(); 
+                closeM(); 
+            }
+        }
+
+        // --- ЛОГИКА АРХИВА (ИСТОРИИ) ---
+        function openHistory() { openM('hist-modal'); renderHist('all'); }
+
+        function renderHist(f) {
+            const ok = document.getElementById('h_ok'); 
+            const no = document.getElementById('h_no');
+            if(!ok || !no) return;
+            ok.innerHTML = '<h4 style="color:var(--green)">Успех 🏆</h4>'; 
+            no.innerHTML = '<h4 style="color:var(--red)">Провал ❌</h4>';
+            const now = new Date();
+            
+            clients.filter(c=>c.stageId==='success'||c.stageId==='fail').forEach(c => {
+                const cd = new Date(c.date || Date.now());
+                if(f==='day' && cd.toDateString()!==now.toDateString()) return;
+                if(f==='month' && (cd.getMonth()!==now.getMonth() || cd.getFullYear()!==now.getFullYear())) return;
+                
+                const h = `<div style="font-size:11px; padding:8px; border-bottom:1px solid #333; margin-top:5px;">
+                    <b>${c.phone}</b><br>${c.comment || ''}<br><small style="color:#777">${cd.toLocaleDateString()}</small>
+                </div>`;
+                if(c.stageId==='success') ok.innerHTML += h; else no.innerHTML += h;
+            });
+        }
+
+        function clearHist() { 
+            if(confirm('Очистить весь архив успешно закрытых и проваленных сделок?')) { 
+                clients = clients.filter(c=>c.stageId!=='success'&&c.stageId!=='fail'); 
+                save(); 
+                renderHist('all');
+            } 
+        }
+        // --- ЛОГИКА СКРИПТОВ ---
+        function renderSc() {
+            const h = document.getElementById('tabs-header'); 
+            const c = document.getElementById('tabs-contents');
+            if(!h || !c) return;
+            h.innerHTML = ''; c.innerHTML = '';
+            
+            scripts.forEach((t, i) => {
+                const b = document.createElement('button'); 
+                b.className = `tab ${i===0?'active':''}`; 
+                b.textContent = t.name;
+                b.onclick = () => { 
+                    document.querySelectorAll('.tab, .tab-content').forEach(el=>el.classList.remove('active')); 
+                    b.classList.add('active'); 
+                    document.getElementById(t.id).classList.add('active'); 
+                };
+                h.appendChild(b);
+                
+                const d = document.createElement('div'); 
+                d.id = t.id; 
+                d.className = `tab-content ${i===0?'active':''}`;
+                
+                t.items.forEach((it, idx) => {
+                    const itemEl = document.createElement('div'); 
+                    itemEl.className = 'content-item'; 
+                    itemEl.draggable = true;
+
+                    const textDiv = document.createElement('div');
+                    textDiv.className = 'script-text';
+                    textDiv.textContent = it.text;
+
+                    const actionsDiv = document.createElement('div');
+                    actionsDiv.className = 'item-actions';
+                    actionsDiv.innerHTML = `
+                        <i class="fas fa-edit" title="Редактировать"></i>
+                        <i class="fas fa-trash" title="Удалить"></i>
+                    `;
+                    actionsDiv.querySelector('.fa-edit').onclick = (e) => { e.stopPropagation(); editIt(t.id, it.id); };
+                    actionsDiv.querySelector('.fa-trash').onclick = (e) => { e.stopPropagation(); delIt(t.id, it.id); };
+
+                    itemEl.appendChild(textDiv);
+                    itemEl.appendChild(actionsDiv);
+
+                    itemEl.onclick = (e) => {
+                        if(!e.target.closest('.item-actions')) { copyT(it.text, itemEl); }
+                    };
+
+                    itemEl.ondragstart = (e) => { 
+                        e.dataTransfer.setData("itIdx", idx); 
+                        e.dataTransfer.setData("tId", t.id); 
+                        itemEl.classList.add('dragging'); 
+                    };
+                    itemEl.ondragend = () => itemEl.classList.remove('dragging');
+                    itemEl.ondragover = (e) => e.preventDefault();
+                    itemEl.ondrop = (e) => { 
+                        e.preventDefault(); 
+                        if(e.dataTransfer.getData("tId") === t.id) {
+                            sortIt(t.id, e.dataTransfer.getData("itIdx"), idx); 
+                        }
+                    };
+                    d.appendChild(itemEl);
+                });
+                
+                const addB = document.createElement('button'); 
+                addB.className = 'btn'; 
+                addB.style.width = '100%'; 
+                addB.style.color = 'white';
+                addB.style.background = '#444';
+                addB.textContent = '+ Добавить текст';
+                addB.onclick = () => openAddIt(t.id);
+                d.appendChild(addB); 
+                c.appendChild(d);
+            });
+        }
+
+        function openAddIt(tid) {
+            document.getElementById('add_it_txt').value = '';
+            openM('add-item-modal');
+            document.getElementById('add_it_save').onclick = () => {
+                const txt = document.getElementById('add_it_txt').value;
+                if (!txt.trim()) return;
+                const t = scripts.find(x => x.id === tid);
+                t.items.push({ id: 'i' + Date.now(), text: txt });
+                save();
+                closeM();
+            };
+        }
+
+        function editIt(tid, iid) { 
+            const t = scripts.find(x=>x.id===tid);
+            const it = t.items.find(x=>x.id===iid);
+            document.getElementById('edit_it_txt').value = it.text; 
+            openM('edit-item-modal');
+            
+            document.getElementById('edit_it_save').onclick = () => {
+                it.text = document.getElementById('edit_it_txt').value;
+                save(); 
+                closeM();
+            };
+        }
+
+        function delIt(tid, iid) { 
+            if(confirm('Удалить этот текст?')) { 
+                const t = scripts.find(x=>x.id===tid); 
+                t.items = t.items.filter(x=>x.id!==iid); 
+                save(); 
+            } 
+        }
+
+        function sortIt(tid, from, to) { 
+            const t = scripts.find(x=>x.id===tid); 
+            const [m] = t.items.splice(from, 1); 
+            t.items.splice(to, 0, m); 
+            save(); 
+        }
+
+        function addTab() { 
+            const n = prompt('Имя новой вкладки:'); 
+            if(n){ scripts.push({id:'t'+Date.now(), name:n, items:[]}); save(); } 
+        }
+
+        function delTab() { 
+            const a = document.querySelector('.tab.active'); 
+            if(a && confirm('Удалить текущую вкладку со всеми скриптами?')) { 
+                scripts = scripts.filter(x=>x.name!==a.textContent); 
+                save(); 
+            } 
+        }
+        // --- УМНЫЙ КАЛЬКУЛЯТОР АРЕНДЫ И ГЕНЕРАТОР КП ---
+        const placeNames = {
+            office_kgd: "Офис Калининград",
+            office_zel: "Офис Зеленоградск",
+            airport: "Аэропорт Храброво",
+            addr_kgd: "По адресу в г.Калининград",
+            addr_zel: "По адресу г.Зеленоградск",
+            addr_svt: "По адресу г.Светлогорск",
+            other: "Другое место"
+        };
+
+        function updateDeliveryPlace() {
+            const select = document.getElementById('delivery-place');
+            const val = select.value;
+            const price = parseFloat(select.options[select.selectedIndex].getAttribute('data-price')) || 0;
+            
+            const addrRow = document.getElementById('delivery-addr-row');
+            if(val.startsWith('addr_') || val === 'other') {
+                addrRow.style.display = 'flex';
+            } else {
+                addrRow.style.display = 'none';
+            }
+            document.getElementById('price-delivery').value = price;
+            calculateKP();
+        }
+
+        function updateReturnPlace() {
+            const select = document.getElementById('return-place');
+            const val = select.value;
+            const price = parseFloat(select.options[select.selectedIndex].getAttribute('data-price')) || 0;
+            
+            const addrRow = document.getElementById('return-addr-row');
+            if(val.startsWith('addr_') || val === 'other') {
+                addrRow.style.display = 'flex';
+            } else {
+                addrRow.style.display = 'none';
+            }
+            document.getElementById('price-return').value = price;
+            calculateKP();
+        }
+
+        function checkExtraTimeFee(date) {
+            const hour = date.getHours();
+            if (hour >= 9 && hour < 19) {
+                return 0; // Рабочее время
+            }
+            if ((hour >= 23 && hour <= 23) || (hour >= 0 && hour < 7)) {
+                return 1490; // Глубокая ночь (с 23:00 до 07:00)
+            }
+            return 990; // Вечер/Утро (с 19:00 до 23:00 и с 07:00 до 09:00)
+        }
+
+
+        function calculateKP() {
+            const startVal = document.getElementById('calc-start').value;
+            const endVal = document.getElementById('calc-end').value;
+            const kpOutput = document.getElementById('kp-output');
+            const managerPanel = document.getElementById('manager-panel');
+            
+            if(!startVal || !endVal) {
+                kpOutput.value = "Укажите дату/время начала и окончания аренды...";
+                managerPanel.style.display = 'none';
+                return;
+            }
+
+            const start = new Date(startVal);
+            const end = new Date(endVal);
+            const diffMs = end - start;
+
+            if(diffMs <= 0) {
+                kpOutput.value = "Ошибка: Дата окончания должна быть позже даты начала!";
+                managerPanel.style.display = 'none';
+                return;
+            }
+
+            const totalHours = diffMs / (1000 * 60 * 60);
+            let days = Math.floor(totalHours / 24);
+            let extraHours = totalHours % 24;
+
+            const graceHours = parseFloat(document.getElementById('grace-hours').value) || 0;
+
+            let displayHours = 0;
+            if (days === 0 && totalHours <= 24) {
+                days = 1; 
+                displayHours = 0;
+            } else {
+                // Если остаток времени превышает целые сутки меньше чем на 30 минут (0.5 часа), то часы не считаем
+                if (extraHours > 0 && extraHours <= 0.5) {
+                    displayHours = 0;
+                } else if (extraHours > 0.5 && extraHours <= graceHours) {
+                    // Если перекат больше 30 минут, но укладывается в лимит суток — округляем часы вверх
+                    displayHours = Math.ceil(extraHours);
+                } else if (extraHours > graceHours) {
+                    // Если перекат превысил установленный лимит перехода — наступают новые сутки
+                    days += 1;
+                    displayHours = 0;
+                }
+            }
+
+
+            const priceDay = parseFloat(document.getElementById('price-day').value) || 0;
+            const priceHour = parseFloat(document.getElementById('price-hour').value) || 0;
+            
+            let priceDelivery = parseFloat(document.getElementById('price-delivery').value) || 0;
+            let priceReturn = parseFloat(document.getElementById('price-return').value) || 0;
+            const priceDeposit = parseFloat(document.getElementById('price-deposit').value) || 0;
+            const extraDiscount = parseFloat(document.getElementById('extra-discount').value) || 0;
+
+            const deliveryFee = checkExtraTimeFee(start);
+            const returnFee = checkExtraTimeFee(end);
+            priceDelivery += deliveryFee;
+            priceReturn += returnFee;
+
+            let discountAmount = 0;
+            const isDiscountActive = document.getElementById('use-discount').checked;
+            if (isDiscountActive && days >= 2) {
+                const discountPct = parseFloat(document.getElementById('discount-pct').value) || 0;
+                discountAmount = Math.round(priceDay * (discountPct / 100));
+            }
+
+            let rentDaysOnly = (days * priceDay) - discountAmount - extraDiscount;
+            let rentSumWithDiscount = rentDaysOnly + (displayHours * priceHour);
+            let totalSum = rentSumWithDiscount;
+
+            const delPlaceSel = document.getElementById('delivery-place').value;
+            const delAddr = document.getElementById('delivery-address').value;
+            let delText = placeNames[delPlaceSel];
+            if ((delPlaceSel.startsWith('addr_') || delPlaceSel === 'other') && delAddr.trim()) {
+                delText += ` (${delAddr.trim()})`;
+            }
+
+            const retPlaceSel = document.getElementById('return-place').value;
+            const retAddr = document.getElementById('return-address').value;
+            let retText = placeNames[retPlaceSel];
+            if ((retPlaceSel.startsWith('addr_') || retPlaceSel === 'other') && retAddr.trim()) {
+                retText += ` (${retAddr.trim()})`;
+            }
+
+            let text = `🚗 Расчёт аренды автомобиля:\n`;
+            text += `🛫 Выдача: ${start.toLocaleString('ru-RU', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})}, ${delText}\n`;
+            text += `🛬 Возврат: ${end.toLocaleString('ru-RU', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})}, ${retText}\n`;
+            text += `⏱ Срок аренды: ${days} сут. ${displayHours > 0 ? `+ ${displayHours} ч.` : ''}\n`;
+            text += `----------------------------------------\n`;
+            
+            if (discountAmount > 0) {
+                text += `• 🚘 Стоимость аренды: ${days} сут. х ${priceDay} ₽. = ${days * priceDay} ₽.\n`;
+                text += `• 🎁 Скидка на 1-е сутки: -${discountAmount} ₽.\n`;
+            } else {
+                text += `• 🚘 Стоимость аренды: ${days} сут. х ${priceDay} ₽. = ${days * priceDay} ₽.\n`;
+            }
+            
+            if(displayHours > 0) {
+                text += `• ⏳ Дополнительные часы: ${displayHours} ч. х ${priceHour} ₽. = ${displayHours * priceHour} ₽.\n`;
+            }
+
+            if (extraDiscount > 0) {
+                text += `• 📉 Дополнительная скидка: -${extraDiscount} ₽.\n`;
+            }
+
+            if(document.getElementById('use-kasko').checked) {
+                const pKasko = parseFloat(document.getElementById('price-kasko').value) || 0;
+                const sumKasko = days * pKasko;
+                totalSum += sumKasko;
+                text += `• 🛡 Опция КАСКО: ${days} сут. х ${pKasko} ₽. = ${sumKasko} ₽.\n`;
+            }
+
+            if(document.getElementById('use-chair').checked) {
+                const countChair = parseInt(document.getElementById('count-chair').value) || 1;
+                let sumChair = days * (parseFloat(document.getElementById('price-chair').value) || 0) * countChair;
+                if(sumChair > 4900) sumChair = 4900;
+                totalSum += sumChair;
+                text += `• 👶 Детское кресло (${countChair} шт.): ${sumChair} ₽.\n`;
+            }
+
+            if(document.getElementById('use-booster').checked) {
+                const countBooster = parseInt(document.getElementById('count-booster').value) || 1;
+                let sumBooster = days * (parseFloat(document.getElementById('price-booster').value) || 0) * countBooster;
+                if(sumBooster > 1500) sumBooster = 1500;
+                totalSum += sumBooster;
+                text += `• 🧒 Бустер (${countBooster} шт.): ${sumBooster} ₽.\n`;
+            }
+
+            if(document.getElementById('use-driver').checked) {
+                const pDriver = parseFloat(document.getElementById('price-driver').value) || 0;
+                totalSum += pDriver;
+                text += `• 👥 Дополнительный водитель: ${pDriver} ₽. \n`;
+            }
+
+            const washPrice = parseFloat(document.getElementById('wash-service').value) || 0;
+            if(washPrice > 0) {
+                totalSum += washPrice;
+                const washType = washPrice === 990 ? "седан/купе" : "минивен/внедорожник";
+                text += `• 🧽 Услуга мойки (${washType}): ${washPrice} ₽.\n`;
+            }
+
+            if(priceDelivery > 0) {
+                totalSum += priceDelivery;
+                 text += `• 🛫 Выдача авто: ${priceDelivery} ₽.\n`;
+                }
+            if(priceReturn > 0) {
+                totalSum += priceReturn;
+                text += `• 🛬 Возврат авто: ${priceReturn} ₽.\n`;
+                }
+
+
+            text += `----------------------------------------\n`;
+            text += `💰 ИТОГО К ОПЛАТЕ: ${totalSum} ₽.\n`;
+            if (priceDeposit > 0) {
+                text += `🔒 ЗАЛОГ: ${priceDeposit} ₽.`;
+            }
+                     
+            kpOutput.value = text;
+
+            if (discountAmount > 0 || extraDiscount > 0) {
+                const avgPricePerDay = Math.round(rentDaysOnly / days);
+                managerPanel.innerHTML = `💼 <b>Панель менеджера:</b> Средняя стоимость суток тарифа (со скидками): <b>${avgPricePerDay} ₽ / сут.</b>`;
+                managerPanel.style.display = 'block';
+            } else {
+                managerPanel.style.display = 'none';
+            }
+        }
+
+        function copyKP() {
+            const kpOutput = document.getElementById('kp-output');
+            if(kpOutput.value && !kpOutput.value.startsWith('Укажите')) {
+                navigator.clipboard.writeText(kpOutput.value);
+                alert('Текст коммерческого предложения скопирован!');
+            }
+        }
+
+        // --- ОБЩИЕ ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ---
+        function e_drag(e) { e.dataTransfer.setData("text", e.target.id); }
+        function e_over(e) { e.preventDefault(); e.currentTarget.classList.add('drag-over'); }
+        function e_leave(e) { e.currentTarget.classList.remove('drag-over'); }
+        function e_drop(e, sid) { 
+            e.preventDefault(); 
+            const cid = e.dataTransfer.getData("text"); 
+            moveCl(cid, sid, true); 
+            e.currentTarget.classList.remove('drag-over'); 
+        }
+        
+        function save() { 
+            localStorage.setItem('lr_v9_st', JSON.stringify(stages)); 
+            localStorage.setItem('lr_v9_cl', JSON.stringify(clients)); 
+            localStorage.setItem('lr_v9_sc', JSON.stringify(scripts)); 
+            render(); 
+        }
+        
+        function openM(id) { document.getElementById(id).style.display = 'flex'; }
+        function closeM() { document.querySelectorAll('.modal').forEach(m => m.style.display = 'none'); }
+        
+        function copyT(t, el) { 
+            navigator.clipboard.writeText(t); 
+            if(el){ 
+                const old = el.style.background; 
+                el.style.background = '#21B963'; 
+                setTimeout(() => el.style.background = old, 300); 
+            } 
+        }
+
+        window.onload = () => {
+            const now = new Date();
+            const tomorrow = new Date(now);
+            tomorrow.setDate(tomorrow.getDate() + 1);
+            
+            document.getElementById('calc-start').value = now.toISOString().slice(0,16);
+            document.getElementById('calc-end').value = tomorrow.toISOString().slice(0,16);
+            
+            render();
+            calculateKP();
+        };
+    </script>
+</body>
+</html>
